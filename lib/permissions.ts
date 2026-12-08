@@ -100,4 +100,5 @@ export const PAGE_PERMISSION: Record<string, Permission> = {
   "/admin/users": "users.manage",
   "/admin/activity": "logs.view",
   "/admin/settings": "settings.manage",
+  "/admin/ip-block": "customers.block",
 };

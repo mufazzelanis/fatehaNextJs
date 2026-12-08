@@ -271,56 +271,6 @@ export async function blockPhone(_prev: ActionState, formData: FormData): Promis
   return { ok: true, message: `${phone} blocked` };
 }
 
-const IP_RE = /^(?:\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]{3,45}$/;
-
-/** Admin blocks an IP by hand (permanent unless days are given). A manual block is never overwritten by an automatic one. */
-export async function blockIp(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const admin = await adminWith("customers.block");
-  if (!admin) return DENIED;
-  const ip = String(formData.get("ip") ?? "").trim();
-  const reason = String(formData.get("reason") ?? "").trim().slice(0, 300) || null;
-  const days = Math.max(Math.round(Number(formData.get("days")) || 0), 0);
-  if (!IP_RE.test(ip)) return { error: "Enter a valid IP address, e.g. 103.88.12.40" };
-  await execute(
-    `INSERT INTO blocked_ips (ip, reason, source, order_id, expires_at) VALUES (?, ?, 'manual', NULL, ${days ? "NOW() + INTERVAL ? DAY" : "NULL"})
-     ON DUPLICATE KEY UPDATE reason = VALUES(reason), source = 'manual', expires_at = VALUES(expires_at), created_at = NOW()`,
-    days ? [ip, reason, days] : [ip, reason],
-  );
-  await logActivity({
-    actor: actorOf(admin), action: "ip.blocked", module: "customers", entityType: "ip", entityId: ip,
-    description: `Blocked IP ${ip}${days ? ` for ${days} day(s)` : ""}${reason ? ` — ${reason}` : ""}`,
-  });
-  refresh();
-  return { ok: true, message: `${ip} blocked` };
-}
-
-/** "Block IP" button on an order page: blocks the IP the order came from, permanently. */
-export async function blockOrderIp(formData: FormData) {
-  const admin = await requirePermission("customers.block");
-  const order = await queryOne<{ id: number; order_no: string; ip_address: string | null }>(
-    "SELECT id, order_no, ip_address FROM orders WHERE id = ?", [Number(formData.get("id"))]);
-  if (!order?.ip_address) return;
-  await execute(
-    `INSERT INTO blocked_ips (ip, reason, source, order_id, expires_at) VALUES (?, ?, 'manual', ?, NULL)
-     ON DUPLICATE KEY UPDATE reason = VALUES(reason), source = 'manual', order_id = VALUES(order_id), expires_at = NULL`,
-    [order.ip_address, `Blocked from order #${order.order_no}`, order.id],
-  );
-  await logActivity({
-    actor: actorOf(admin), action: "ip.blocked", module: "orders", entityType: "order", entityId: order.id,
-    description: `Blocked IP ${order.ip_address} of order #${order.order_no}`,
-  });
-  refresh();
-}
-
-export async function unblockIp(formData: FormData) {
-  const admin = await requirePermission("customers.block");
-  const ip = String(formData.get("ip") ?? "").trim();
-  if (!IP_RE.test(ip)) return;
-  await execute("DELETE FROM blocked_ips WHERE ip = ?", [ip]);
-  await logActivity({ actor: actorOf(admin), action: "ip.unblocked", module: "customers", entityType: "ip", entityId: ip, description: `Unblocked IP ${ip}` });
-  refresh();
-}
-
 export async function toggleBlockPhone(formData: FormData) {
   const admin = await requirePermission("customers.block");
   const phone = normalizePhone(String(formData.get("phone") ?? ""));

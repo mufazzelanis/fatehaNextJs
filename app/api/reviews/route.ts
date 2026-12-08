@@ -7,6 +7,7 @@ import { customerUserData, sendServerEvents } from "@/lib/meta/capi";
 import { requestUserData } from "@/lib/meta/request";
 import { execute, queryOne } from "@/lib/db";
 import { clientIpFrom } from "@/lib/client-ip";
+import { isSiteBlocked } from "@/lib/site-block";
 import { normalizePhone } from "@/lib/phone";
 import { UPLOAD_DIR, uploadPath } from "@/lib/uploads";
 import {
@@ -81,6 +82,8 @@ export async function POST(request: Request) {
 
   const ip = clientIpFrom(request.headers);
   if (ip) {
+    // The proxy skips this route (large uploads), so the whole-site IP block is checked here.
+    if (await isSiteBlocked(ip)) return reply({ error: "এই মুহূর্তে রিভিউ পাঠানো যাচ্ছে না।" }, 403);
     const recent = await queryOne<{ n: number }>("SELECT COUNT(*) n FROM reviews WHERE ip = ? AND created_at >= NOW() - INTERVAL 1 DAY", [ip]);
     if (Number(recent?.n ?? 0) >= 5) return reply({ error: "আপনি আজ অনেকবার রিভিউ পাঠিয়েছেন — আগামীকাল আবার চেষ্টা করুন।" }, 429);
   }

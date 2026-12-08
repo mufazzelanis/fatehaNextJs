@@ -46,10 +46,25 @@ export async function liftAutoBlock(orderIds: number[]) {
   await execute(`DELETE FROM blocked_ips WHERE source = 'auto' AND order_id IN (${orderIds.map(() => "?").join(",")})`, orderIds);
 }
 
-export type BlockedIp = { id: number; ip: string; reason: string | null; source: string; order_id: number | null; expires_at: Date | null; created_at: Date };
+export type BlockedIp = {
+  id: number; ip: string; reason: string | null; source: string; order_id: number | null; scope: "order" | "site";
+  hits: number; last_hit_at: Date | null; expires_at: Date | null; created_at: Date;
+};
 
-export async function listBlockedIps() {
-  return query<BlockedIp>(`SELECT * FROM blocked_ips WHERE ${ACTIVE} ORDER BY id DESC LIMIT 500`);
+/** Active blocks for the settings / IP Block pages, newest first. Optional search on IP or reason, and scope filter. */
+export async function listBlockedIps(opts: { q?: string; scope?: string } = {}) {
+  const where = [ACTIVE];
+  const params: string[] = [];
+  if (opts.q) { where.push("(ip LIKE ? OR reason LIKE ?)"); params.push(`%${opts.q}%`, `%${opts.q}%`); }
+  if (opts.scope === "order" || opts.scope === "site") { where.push("scope = ?"); params.push(opts.scope); }
+  return query<BlockedIp>(`SELECT * FROM blocked_ips WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT 500`, params);
+}
+
+export async function blockedIpStats() {
+  const row = await queryOne<{ total: number; site: number; orders: number; auto: number; expired: number; hits: number }>(
+    `SELECT SUM(${ACTIVE}) total, SUM(${ACTIVE} AND scope = 'site') site, SUM(${ACTIVE} AND scope = 'order') orders,
+            SUM(${ACTIVE} AND source = 'auto') auto, SUM(NOT ${ACTIVE}) expired, SUM(IF(${ACTIVE}, hits, 0)) hits FROM blocked_ips`);
+  return { total: Number(row?.total ?? 0), site: Number(row?.site ?? 0), orders: Number(row?.orders ?? 0), auto: Number(row?.auto ?? 0), expired: Number(row?.expired ?? 0), hits: Number(row?.hits ?? 0) };
 }
 
 export async function blockedIpFor(ip: string | null) {

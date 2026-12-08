@@ -375,6 +375,10 @@ CREATE TABLE IF NOT EXISTS blocked_ips (
   created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_blocked_ip_order (order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- scope: 'order' = can browse but not order; 'site' = every public page is refused too. hits = refused visits.
+ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS scope VARCHAR(8) NOT NULL DEFAULT 'order';
+ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS hits INT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS last_hit_at DATETIME NULL;
 
 -- Conversions API status events (sent once per order)
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS pixel_delivered_sent_at DATETIME NULL;

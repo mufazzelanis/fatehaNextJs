@@ -6,7 +6,8 @@ import { getOrderById, parseCustomFields, previousOrdersByPhone, zoneLabel } fro
 import { readLanding } from "@/lib/data/landings";
 import { query, queryOne } from "@/lib/db";
 import { dateTime, money, STATUS_META } from "@/lib/format";
-import { blockOrderIp, deleteOrder, unblockIp } from "@/app/actions/admin";
+import { deleteOrder } from "@/app/actions/admin";
+import { blockOrderIp, setIpScope, unblockIp } from "@/app/actions/ip-block";
 import { blockedIpFor } from "@/lib/ip-block";
 import { AttributionCard } from "@/components/admin/attribution-card";
 import { PageHeader, PanelSkeleton, StatusBadge } from "@/components/admin/ui";
@@ -261,22 +262,40 @@ async function OrderView({ params }: Pick<PageProps<"/admin/orders/[id]">, "para
               <span>IP: <span className="font-mono">{order.ip_address ?? "—"}</span></span>
               {ipBlock && (
                 <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700" title={ipBlock.reason ?? ""}>
-                  Blocked{ipBlock.expires_at ? ` until ${dateTime(ipBlock.expires_at)}` : ""}{ipBlock.source === "auto" ? " (auto)" : ""}
+                  {ipBlock.scope === "site" ? "Site blocked" : "Orders blocked"}{ipBlock.expires_at ? ` until ${dateTime(ipBlock.expires_at)}` : ""}{ipBlock.source === "auto" ? " (auto)" : ""}
                 </span>
               )}
               {canBlock && order.ip_address && (
                 ipBlock ? (
-                  <form action={unblockIp}>
-                    <input type="hidden" name="ip" value={order.ip_address} />
-                    <button className="rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">Unblock IP</button>
-                  </form>
+                  <>
+                    <form action={setIpScope}>
+                      <input type="hidden" name="ip" value={order.ip_address} />
+                      <input type="hidden" name="scope" value={ipBlock.scope === "site" ? "order" : "site"} />
+                      <button className="rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
+                        {ipBlock.scope === "site" ? "Orders only" : "Block whole site"}
+                      </button>
+                    </form>
+                    <form action={unblockIp}>
+                      <input type="hidden" name="ip" value={order.ip_address} />
+                      <button className="rounded-md px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50">Unblock IP</button>
+                    </form>
+                  </>
                 ) : (
-                  <form action={blockOrderIp}>
-                    <input type="hidden" name="id" value={order.id} />
-                    <button className="rounded-md px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50">Block IP</button>
-                  </form>
+                  <>
+                    <form action={blockOrderIp}>
+                      <input type="hidden" name="id" value={order.id} />
+                      <input type="hidden" name="scope" value="order" />
+                      <button className="rounded-md px-2 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200 hover:bg-amber-50" title="They can browse but can't order">Block orders</button>
+                    </form>
+                    <form action={blockOrderIp}>
+                      <input type="hidden" name="id" value={order.id} />
+                      <input type="hidden" name="scope" value="site" />
+                      <button className="rounded-md px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50" title="No page of the site opens for this IP">Block whole site</button>
+                    </form>
+                  </>
                 )
               )}
+              {canBlock && <Link href="/admin/ip-block" className="text-[11px] text-brand-700 hover:underline">IP Block →</Link>}
             </div>
             <p className="mt-1 break-all">Device: {order.user_agent ?? "—"}</p>
             <p className="mt-1">Account: {order.user_id ? `Registered customer #${order.user_id}` : "Guest checkout"}</p>

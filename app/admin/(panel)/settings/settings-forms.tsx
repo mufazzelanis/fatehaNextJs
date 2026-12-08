@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { blockIp, blockPhone, saveSettings } from "@/app/actions/admin";
+import { blockPhone, saveSettings } from "@/app/actions/admin";
 import { initialState } from "@/lib/action-state";
 import type { Settings } from "@/lib/data/store";
 import { FormAlert, SubmitButton } from "@/components/form-bits";
@@ -76,24 +76,6 @@ export function BlockPhoneForm() {
         <SubmitButton className="a-btn shrink-0 bg-rose-600 hover:bg-rose-700">Block</SubmitButton>
       </div>
       <input name="reason" placeholder="Reason (optional)" className="a-input font-sans" />
-      <FormAlert error={state.error} message={state.message} />
-    </form>
-  );
-}
-
-
-export function BlockIpForm() {
-  const [state, action] = useActionState(blockIp, initialState);
-  return (
-    <form action={action} className="space-y-2">
-      <div className="flex gap-2">
-        <input name="ip" placeholder="IP address, e.g. 103.88.12.40" className="a-input font-mono" required />
-        <SubmitButton className="a-btn shrink-0 bg-rose-600 hover:bg-rose-700">Block</SubmitButton>
-      </div>
-      <div className="grid grid-cols-[1fr_7rem] gap-2">
-        <input name="reason" placeholder="Reason (optional)" className="a-input font-sans" />
-        <input name="days" type="number" min={0} placeholder="Days (∞)" className="a-input" aria-label="Days (empty = permanent)" />
-      </div>
       <FormAlert error={state.error} message={state.message} />
     </form>
   );

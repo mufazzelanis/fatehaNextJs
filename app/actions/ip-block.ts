@@ -8,6 +8,7 @@ import { logActivity } from "@/lib/activity";
 import { clientIpFrom } from "@/lib/client-ip";
 import { forgetSiteBlocks } from "@/lib/site-block";
 import { isBlockScope, SCOPE_LABEL, type BlockScope } from "@/lib/ip-block-shared";
+import { deviceCode, deviceLabel } from "@/lib/device-id";
 import type { ActionState } from "@/lib/action-state";
 
 const IP_RE = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$|^(?=.*:)[0-9a-fA-F:.]{2,45}$/;
@@ -92,5 +93,72 @@ export async function unblockIp(formData: FormData) {
 export async function clearExpiredIps() {
   await requirePermission("customers.block");
   await execute("DELETE FROM blocked_ips WHERE expires_at IS NOT NULL AND expires_at <= NOW()");
+  await execute("DELETE FROM blocked_devices WHERE expires_at IS NOT NULL AND expires_at <= NOW()");
+  changed();
+}
+
+/**
+ * "Block device" on an order page. The device ID is blocked with the chosen scope; the fingerprint (which identical
+ * phones can share) only ever blocks orders, and only for 90 days.
+ */
+export async function blockOrderDevice(formData: FormData) {
+  const admin = await requirePermission("customers.block");
+  const scope = String(formData.get("scope") ?? "order");
+  if (!isBlockScope(scope)) return;
+  const order = await queryOne<{ id: number; order_no: string; device_id: string | null; device_fp: string | null; user_agent: string | null }>(
+    "SELECT id, order_no, device_id, device_fp, user_agent FROM orders WHERE id = ?", [Number(formData.get("id"))]);
+  if (!order || (!order.device_id && !order.device_fp)) return;
+  const label = deviceLabel(order.user_agent);
+  const reason = `Blocked from order #${order.order_no}`;
+  if (order.device_id) {
+    await execute(
+      `INSERT INTO blocked_devices (kind, value, scope, label, reason, order_id, expires_at) VALUES ('id', ?, ?, ?, ?, ?, NULL)
+       ON DUPLICATE KEY UPDATE scope = VALUES(scope), label = VALUES(label), reason = VALUES(reason), order_id = VALUES(order_id), expires_at = NULL`,
+      [order.device_id, scope, label, reason, order.id],
+    );
+  }
+  if (order.device_fp) {
+    await execute(
+      `INSERT INTO blocked_devices (kind, value, scope, label, reason, order_id, expires_at) VALUES ('fp', ?, 'order', ?, ?, ?, NOW() + INTERVAL 90 DAY)
+       ON DUPLICATE KEY UPDATE label = VALUES(label), reason = VALUES(reason), order_id = VALUES(order_id), expires_at = VALUES(expires_at)`,
+      [order.device_fp, label, reason, order.id],
+    );
+  }
+  await logActivity({
+    actor: actorOf(admin), action: "device.blocked", module: "orders", entityType: "order", entityId: order.id,
+    description: `Blocked the device of order #${order.order_no} (${label}, ${SCOPE_LABEL[scope]})`,
+  });
+  changed();
+}
+
+/** Switch a blocked device ID between "orders only" and "whole site" (fingerprints stay orders-only). */
+export async function setDeviceScope(formData: FormData) {
+  const admin = await requirePermission("customers.block");
+  const id = Number(formData.get("id"));
+  const scope = String(formData.get("scope") ?? "");
+  if (!id || !isBlockScope(scope)) return;
+  const row = await queryOne<{ value: string }>("SELECT value FROM blocked_devices WHERE id = ? AND kind = 'id'", [id]);
+  if (!row) return;
+  await execute("UPDATE blocked_devices SET scope = ? WHERE id = ?", [scope, id]);
+  await logActivity({ actor: actorOf(admin), action: "device.blocked", module: "customers", entityType: "device", entityId: id, description: `Device ${deviceCode(row.value)} now: ${SCOPE_LABEL[scope]}` });
+  changed();
+}
+
+/** Unblock one device entry, or (with `order`) everything blocked for that order's device. */
+export async function unblockDevice(formData: FormData) {
+  const admin = await requirePermission("customers.block");
+  const orderId = Number(formData.get("order"));
+  if (orderId) {
+    const o = await queryOne<{ order_no: string; device_id: string | null; device_fp: string | null }>("SELECT order_no, device_id, device_fp FROM orders WHERE id = ?", [orderId]);
+    if (!o) return;
+    await execute("DELETE FROM blocked_devices WHERE (kind = 'id' AND value = ?) OR (kind = 'fp' AND value = ?)", [o.device_id ?? "", o.device_fp ?? ""]);
+    await logActivity({ actor: actorOf(admin), action: "device.unblocked", module: "orders", entityType: "order", entityId: orderId, description: `Unblocked the device of order #${o.order_no}` });
+  } else {
+    const id = Number(formData.get("id"));
+    const row = await queryOne<{ value: string }>("SELECT value FROM blocked_devices WHERE id = ?", [id]);
+    if (!row) return;
+    await execute("DELETE FROM blocked_devices WHERE id = ?", [id]);
+    await logActivity({ actor: actorOf(admin), action: "device.unblocked", module: "customers", entityType: "device", entityId: id, description: `Unblocked device ${deviceCode(row.value)}` });
+  }
   changed();
 }

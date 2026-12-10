@@ -16,6 +16,7 @@ import { getPublicPixelConfig } from "@/lib/meta/config";
 import { MetaPixel } from "@/components/meta/meta-pixel";
 import { AttributionTracker } from "@/components/attribution-tracker";
 import { SiteLiveTracker } from "@/components/site-live-tracker";
+import { DeviceTag } from "@/components/device-tag";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         <Suspense><AttributionTracker /></Suspense>
         <Suspense><SiteLiveTracker /></Suspense>
+        <DeviceTag />
         {/* Always the same boundary: adding/removing it with the pixel settings made cached page shells
             stop matching ("Couldn't find all resumable slots") and React re-rendered the whole page in the browser. */}
         <Suspense><PixelLoader /></Suspense>

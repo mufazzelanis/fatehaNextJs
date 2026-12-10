@@ -30,6 +30,8 @@ export type Order = {
   admin_note: string | null;
   ip_address: string | null;
   user_agent: string | null;
+  device_id: string | null;
+  device_fp: string | null;
   page_seconds: number | null;
   checkout_seconds: number | null;
   attribution: string | null;

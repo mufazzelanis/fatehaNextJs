@@ -9,8 +9,10 @@ import { SCOPE_LABEL } from "@/lib/ip-block-shared";
 import { clearExpiredIps, setIpScope, unblockIp } from "@/app/actions/ip-block";
 import { PageHeader, PanelSkeleton } from "@/components/admin/ui";
 import { BlockIpForm } from "./block-form";
+import { DevicesView, groupDevices } from "./devices-view";
+import { listBlockedDevices } from "@/lib/device-block";
 
-export const metadata = { title: "IP Block" };
+export const metadata = { title: "IP & Device Block" };
 
 export default function IpBlockRoute(props: PageProps<"/admin/ip-block">) {
   return (
@@ -31,7 +33,10 @@ async function IpBlock({ searchParams }: PageProps<"/admin/ip-block">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 64) : "";
   const scope = typeof sp.scope === "string" && ["site", "order"].includes(sp.scope) ? sp.scope : "";
-  const [list, stats, h] = await Promise.all([listBlockedIps({ q, scope }), blockedIpStats(), headers()]);
+  const devicesView = sp.view === "devices";
+  const [list, stats, h, devices] = await Promise.all([
+    devicesView ? Promise.resolve([]) : listBlockedIps({ q, scope }), blockedIpStats(), headers(), listBlockedDevices(devicesView ? q : ""),
+  ]);
   const myIp = clientIpFrom(h);
   const href = (p: Record<string, string>) => {
     const s = new URLSearchParams(Object.entries({ q, scope, ...p }).filter(([, v]) => v));
@@ -40,7 +45,21 @@ async function IpBlock({ searchParams }: PageProps<"/admin/ip-block">) {
 
   return (
     <>
-      <PageHeader title="IP Block" description="Stop an IP address from ordering, or from opening the site at all (also when they come from a Facebook ad)." />
+      <PageHeader title="IP & Device Block" description="Stop an IP address or a device from ordering, or from opening the site at all (also when they come from a Facebook ad)." />
+
+      <div className="mb-5 flex gap-1 border-b border-slate-200 text-sm font-medium">
+        {[
+          { key: "", label: "IP addresses", count: stats.total },
+          { key: "devices", label: "Devices", count: groupDevices(devices).length },
+        ].map((t) => (
+          <Link key={t.key} href={t.key ? "/admin/ip-block?view=devices" : "/admin/ip-block"}
+            className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 ${(t.key === "devices") === devicesView ? "border-brand-600 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+            {t.label}<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{t.count}</span>
+          </Link>
+        ))}
+      </div>
+
+      {devicesView ? <DevicesView devices={devices} q={q} /> : <>
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -103,7 +122,7 @@ async function IpBlock({ searchParams }: PageProps<"/admin/ip-block">) {
                       <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${site ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>
                         {site ? "⛔ Whole site" : "🛒 Orders only"}
                       </span>
-                      {b.source === "auto" && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">Auto</span>}
+                      {b.source !== "manual" && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600" title={b.source === "device" ? "Added because a blocked device used this IP" : "Added when an order was cancelled"}>{b.source === "device" ? "From device" : "Auto"}</span>}
                       {myIp === b.ip && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-700">Your IP</span>}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
@@ -143,6 +162,7 @@ async function IpBlock({ searchParams }: PageProps<"/admin/ip-block">) {
           )}
         </section>
       </div>
+      </>}
     </>
   );
 }

@@ -15,7 +15,7 @@ import { isPaymentMethod, isWallet, PAYMENT_LABEL } from "@/lib/payments";
 import { normalizePhone } from "@/lib/phone";
 import { clientIpFrom } from "@/lib/client-ip";
 import { readCheckoutTiming, readOrderAttribution } from "@/lib/checkout";
-import { isIpBlocked } from "@/lib/ip-block";
+import { orderBlocked, requestDevice } from "@/lib/device-block";
 import { logActivity } from "@/lib/activity";
 import { alertNewOrder } from "@/lib/notify";
 import { getMarketingConfig } from "@/lib/meta/config";
@@ -106,7 +106,8 @@ export async function placeStoreOrder(_prev: ActionState, formData: FormData): P
   }
 
   const [cfg, customer, h, jar] = await Promise.all([getStoreConfig(), getCustomer(), headers(), cookies()]);
-  if (await isIpBlocked(clientIpFrom(h))) {
+  const device = await requestDevice();
+  if (await orderBlocked(clientIpFrom(h), device)) {
     return { error: "Sorry, we can't accept orders from your connection right now. Please contact us.", values };
   }
   const inside = zone === "inside";
@@ -133,14 +134,14 @@ export async function placeStoreOrder(_prev: ActionState, formData: FormData): P
       const [res] = await conn.query<ResultSetHeader>(
         `INSERT INTO orders (user_id, customer_name, phone, address, note, shipping_zone, shipping_label, shipping_charge, subtotal, total,
            payment_method, payment_status, payment_sender, payment_trx, source,
-           ip_address, user_agent, fbp, fbc, event_source_url, page_seconds, checkout_seconds, attribution, utm_source, utm_campaign, utm_content, utm_term)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'store', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ip_address, user_agent, fbp, fbc, event_source_url, page_seconds, checkout_seconds, attribution, utm_source, utm_campaign, utm_content, utm_term, device_id, device_fp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'store', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [customer?.id ?? null, values.name, phone, values.address, values.note.slice(0, 1000) || null,
          inside ? "inside" : "outside", inside ? "Inside Dhaka" : "Outside Dhaka", shipping, subtotal, subtotal + shipping,
          method, method === "cod" ? "unpaid" : "pending_verification", sender, trx,
          clientIpFrom(h), h.get("user-agent")?.slice(0, 300) ?? null,
          jar.get("_fbp")?.value?.slice(0, 255) ?? null, jar.get("_fbc")?.value?.slice(0, 255) ?? null, h.get("referer")?.slice(0, 500) ?? null,
-         timing.page, timing.checkout, attr.json, attr.source, attr.campaign, attr.content, attr.term],
+         timing.page, timing.checkout, attr.json, attr.source, attr.campaign, attr.content, attr.term, device.id, device.fp],
       );
       const orderId = res.insertId;
       const no = `FB${10000 + orderId}`;

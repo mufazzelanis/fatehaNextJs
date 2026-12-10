@@ -9,6 +9,8 @@ import { dateTime, money, STATUS_META } from "@/lib/format";
 import { deleteOrder } from "@/app/actions/admin";
 import { blockOrderIp, setIpScope, unblockIp } from "@/app/actions/ip-block";
 import { blockedIpFor } from "@/lib/ip-block";
+import { deviceBlocksFor, ordersFromDevice } from "@/lib/device-block";
+import { DeviceCard } from "./device-card";
 import { AttributionCard } from "@/components/admin/attribution-card";
 import { PageHeader, PanelSkeleton, StatusBadge } from "@/components/admin/ui";
 import { AlertIcon, ChevronLeftIcon, PhoneIcon, PrinterIcon, WhatsappIcon } from "@/components/icons";
@@ -33,7 +35,7 @@ async function OrderView({ params }: Pick<PageProps<"/admin/orders/[id]">, "para
   if (!Number.isInteger(id) || id <= 0) notFound();
   const order = await getOrderById(id);
   if (!order) notFound();
-  const [previous, blocked, marketing, landing, activity, ipBlock] = await Promise.all([
+  const [previous, blocked, marketing, landing, activity, ipBlock, deviceBlocks, sameDevice] = await Promise.all([
     previousOrdersByPhone(order.phone, order.id),
     queryOne<{ reason: string | null }>("SELECT reason FROM blocked_phones WHERE phone = ?", [order.phone]),
     getMarketingConfig(),
@@ -45,6 +47,8 @@ async function OrderView({ params }: Pick<PageProps<"/admin/orders/[id]">, "para
         )
       : Promise.resolve(null),
     blockedIpFor(order.ip_address),
+    deviceBlocksFor(order.device_id, order.device_fp),
+    ordersFromDevice(order.id, order.device_id, order.device_fp),
   ]);
   const canEdit = can(admin, "orders.edit");
   const canBlock = can(admin, "customers.block");
@@ -200,6 +204,8 @@ async function OrderView({ params }: Pick<PageProps<"/admin/orders/[id]">, "para
             <h2 className="mb-4 font-medium text-slate-900">Update status</h2>
             <StatusForm id={order.id} status={order.status} readOnly={!canEdit} />
           </section>
+
+          <DeviceCard order={order} blocks={deviceBlocks} same={sameDevice} canBlock={canBlock} />
 
           <section className="a-card p-5">
             <h2 className="mb-4 font-medium text-slate-900">Timeline</h2>

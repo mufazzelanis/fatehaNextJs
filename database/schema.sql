@@ -380,6 +380,30 @@ ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS scope VARCHAR(8) NOT NULL DEFAU
 ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS hits INT UNSIGNED NOT NULL DEFAULT 0;
 ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS last_hit_at DATETIME NULL;
 
+-- Device the order came from: device_id = random ID kept in the browser (cookie + localStorage + IndexedDB),
+-- device_fp = hash of the device's traits (survives clearing data / incognito, but identical phones can share one).
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS device_id VARCHAR(40) NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS device_fp VARCHAR(64) NULL;
+ALTER TABLE orders ADD INDEX IF NOT EXISTS idx_orders_device (device_id);
+ALTER TABLE orders ADD INDEX IF NOT EXISTS idx_orders_device_fp (device_fp);
+
+-- Blocked devices. kind 'id' = device ID (exact), 'fp' = fingerprint (orders only — never the whole site).
+CREATE TABLE IF NOT EXISTS blocked_devices (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  kind        VARCHAR(4)   NOT NULL,
+  value       VARCHAR(64)  NOT NULL,
+  scope       VARCHAR(8)   NOT NULL DEFAULT 'order',
+  label       VARCHAR(120) NULL,
+  reason      VARCHAR(300) NULL,
+  order_id    INT UNSIGNED NULL,
+  hits        INT UNSIGNED NOT NULL DEFAULT 0,
+  last_hit_at DATETIME     NULL,
+  expires_at  DATETIME     NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_blocked_device (kind, value),
+  INDEX idx_blocked_device_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Conversions API status events (sent once per order)
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS pixel_delivered_sent_at DATETIME NULL;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS pixel_cancelled_sent_at DATETIME NULL;

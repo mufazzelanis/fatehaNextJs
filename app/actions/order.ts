@@ -17,7 +17,7 @@ import { alertNewOrder } from "@/lib/notify";
 import { logActivity } from "@/lib/activity";
 import { clientIpFrom } from "@/lib/client-ip";
 import { readCheckoutTiming, readOrderAttribution, packagePrice } from "@/lib/checkout";
-import { isIpBlocked } from "@/lib/ip-block";
+import { orderBlocked, requestDevice } from "@/lib/device-block";
 import { getOrderByNo } from "@/lib/data/orders";
 import { normalizePhone } from "@/lib/phone";
 import { bn, STATUS_META, type OrderStatus } from "@/lib/format";
@@ -97,7 +97,8 @@ export async function placeOrder(_prev: ActionState, formData: FormData): Promis
   const customer = await getCustomer();
   const requestHeaders = await headers();
   const ip = clientIpFrom(requestHeaders);
-  if (await isIpBlocked(ip)) {
+  const device = await requestDevice();
+  if (await orderBlocked(ip, device)) {
     return { error: "দুঃখিত, এই মুহূর্তে আপনার সংযোগ থেকে অর্ডার গ্রহণ করা যাচ্ছে না। আমাদের সাথে যোগাযোগ করুন।", values };
   }
   const userAgent = requestHeaders.get("user-agent")?.slice(0, 300) ?? null;
@@ -126,11 +127,11 @@ export async function placeOrder(_prev: ActionState, formData: FormData): Promis
       const [result] = await conn.query<ResultSetHeader>(
         `INSERT INTO orders (user_id, customer_name, phone, address, note, shipping_zone, shipping_charge,
                              subtotal, total, ip_address, user_agent, fbp, fbc, event_source_url, shipping_label, custom_fields, source, landing_id,
-                             page_seconds, checkout_seconds, attribution, utm_source, utm_campaign, utm_content, utm_term)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'landing', ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             page_seconds, checkout_seconds, attribution, utm_source, utm_campaign, utm_content, utm_term, device_id, device_fp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'landing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [customer?.id ?? null, values.name, phone, values.address, values.note.slice(0, 1000) || null,
          zone.id, shipping, subtotal, subtotal + shipping, ip, userAgent, fbp, fbc, sourceUrl,
-         zone.label, customFields.length ? JSON.stringify(customFields) : null, landing.id, timing.page, timing.checkout, attr.json, attr.source, attr.campaign, attr.content, attr.term],
+         zone.label, customFields.length ? JSON.stringify(customFields) : null, landing.id, timing.page, timing.checkout, attr.json, attr.source, attr.campaign, attr.content, attr.term, device.id, device.fp],
       );
       const orderId = result.insertId;
       const no = `${landing.order_prefix || "DC"}${10000 + orderId}`;

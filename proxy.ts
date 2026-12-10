@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 import { clientIpFrom } from "@/lib/client-ip";
-import { isSiteBlocked, recordSiteBlockHit } from "@/lib/site-block";
+import { isDeviceSiteBlocked, isSiteBlocked, recordSiteBlockHit } from "@/lib/site-block";
+import { cleanDeviceId, DEVICE_COOKIE } from "@/lib/device-id";
 
 // Optimistic redirects only — every page and action re-verifies the session against the database.
 const key = new TextEncoder().encode(process.env.SESSION_SECRET ?? "");
@@ -26,6 +27,12 @@ export async function proxy(request: NextRequest) {
     const ip = clientIpFrom(request.headers);
     if (ip && (await isSiteBlocked(ip))) {
       recordSiteBlockHit(ip);
+      return blockedResponse();
+    }
+    // Same for a blocked device, whatever IP it comes from now.
+    const device = cleanDeviceId(request.cookies.get(DEVICE_COOKIE)?.value);
+    if (device && (await isDeviceSiteBlocked(device))) {
+      recordSiteBlockHit(device, "device");
       return blockedResponse();
     }
   }
